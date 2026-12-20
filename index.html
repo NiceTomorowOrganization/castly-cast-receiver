@@ -5543,13 +5543,13 @@ window.addEventListener('unhandledrejection', (event) => {
   };
 });
 
-function watchMediaElement(video) {
+function watchMediaElement(video, name) {
   if (!video) return;
   ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'error', 'pause',
     'play', 'emptied', 'abort', 'ended', 'volumechange', 'seeking', 'seeked'].forEach((type) => {
     video.addEventListener(type, () => {
       const s = mediaSnapshot(video);
-      noteDiagnostic('video.' + type, s.readyState + ' ' + s.networkState + ' t=' + s.currentTime + (s.paused ? ' paused' : '') +
+      noteDiagnostic((name || 'video') + '.' + type, s.readyState + ' ' + s.networkState + ' t=' + s.currentTime + (s.paused ? ' paused' : '') +
         (s.muted ? ' muted' : '') + (s.error ? ' error ' + s.error.code + ' ' + s.error.message : ''));
     });
   });
@@ -5675,7 +5675,10 @@ function startCast(framework) {
       try { playerState = player.getPlayerState(); } catch (error) { /* an older CAF */ }
       context.sendCustomMessage(CASTLY_NAMESPACE, id, {
         type: 'debug', version: RECEIVER_VERSION, userAgent: navigator.userAgent, playerState: playerState,
-        media: mediaSnapshot(document.getElementById('media-video')), log: diagnostics.lines()
+        media: mediaSnapshot(document.getElementById('media-video')),
+        videos: Array.prototype.map.call(document.querySelectorAll('video, audio'), (element) =>
+          Object.assign({ id: element.id || element.tagName.toLowerCase() }, mediaSnapshot(element))),
+        log: diagnostics.lines()
       });
       return;
     }
@@ -5709,6 +5712,7 @@ function startCast(framework) {
     return request;
   });
   watchMediaElement(document.getElementById('media-video'));
+  watchMediaElement(document.getElementById('mirror-video'), 'mirror-video');
   watchPlayer(framework, player);
   player.setMediaElement(document.getElementById('media-video'));
 
