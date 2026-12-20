@@ -540,38 +540,9 @@ h1, h2, p { margin: 0; font-weight: 400; }
   </div>
 </section>
 
-<!-- tv-04 / tv-05: the mirrored screen, its HUD, the privacy cover -->
-<section class="screen" data-screen="mirror" data-t-label="aria.phoneScreen">
-  <div class="stage-picture" id="mirror-stage">
-    <canvas id="mirror-canvas"></canvas>
-    <video id="mirror-video" muted playsinline autoplay disablepictureinpicture disableremoteplayback></video>
-    <canvas id="mirror-ink" aria-hidden="true"></canvas>
-  </div>
-  <aside class="hud" id="hud" data-t-label="aria.hud">
-    <span class="hud-from"><svg class="i s24 blue"><use href="#i-mirror"/></svg><span data-t="hud.from"></span></span>
-    <span class="hud-name" id="hud-name"></span>
-    <span class="chips"><span class="chip num" id="hud-res">–</span><span class="chip num" id="hud-fps">–</span><span class="chip ok" id="hud-health"><i></i><span id="hud-health-text"></span></span></span>
-  </aside>
-  <span class="float-pill hud-back" id="hud-back"><span class="disc40 dark"><svg class="i s20"><use href="#i-back"/></svg></span><span data-t="hud.back"></span></span>
-  <span class="float-pill paused-pill" id="mirror-paused"><span data-t="hud.paused"></span></span>
-  <button type="button" class="float-pill sound-pill focusable" id="mirror-sound" disabled><span class="disc40 dark"><svg class="i s20"><use href="#i-sound"/></svg></span><span data-t="hud.sound"></span></button>
-  <section class="protected" id="mirror-protected" aria-live="polite">
-    <span class="disc44 sand"><svg class="i s24"><use href="#i-block"/></svg></span>
-    <span><b data-t="protected.title"></b><small data-t="protected.body"></small></span>
-  </section>
-  <section class="cover" id="mirror-cover" aria-live="polite">
-    <main class="cover-main">
-      <span class="disc132"><svg class="i s60 blue thin"><use href="#i-cast"/></svg></span>
-      <h1 data-t="cover.title"></h1>
-      <p><svg class="i s26"><use href="#i-eyeoff"/></svg><span data-t="cover.body"></span></p>
-    </main>
-    <footer class="cover-foot">
-      <span class="cover-who"><b>Castly</b><span aria-hidden="true">·</span><span id="cover-name"></span></span>
-      <span class="cover-time"><span class="num" data-clock="time-short"></span><small data-clock="date-short"></small></span>
-    </footer>
-  </section>
-</section>
-
+<!-- The media screen comes before the mirror screen on purpose: Google's Cast receiver framework (CAF) plays into
+     the page's first video element whatever setMediaElement says (a Google TV, CrKey 1.56, 2026-12-21), and the
+     mirror's muted one used to be first. -->
 <!-- tv-06 / tv-03 / tv-12 / tv-07 / tv-11: what the phone casts -->
 <section class="screen" data-screen="media" aria-live="polite">
   <video id="media-video" playsinline preload="auto"></video>
@@ -633,6 +604,38 @@ h1, h2, p { margin: 0; font-weight: 400; }
   <section class="deck" id="deck">
     <article class="deck-card" id="deck-card"><img id="deck-a" alt=""><img id="deck-b" alt=""><span class="laser" id="laser"><span><i></i></span></span><span class="deck-caption" id="deck-caption"></span></article>
     <span class="float-pill static deck-count num" id="deck-count"></span>
+  </section>
+</section>
+
+<!-- tv-04 / tv-05: the mirrored screen, its HUD, the privacy cover -->
+<section class="screen" data-screen="mirror" data-t-label="aria.phoneScreen">
+  <div class="stage-picture" id="mirror-stage">
+    <canvas id="mirror-canvas"></canvas>
+    <video id="mirror-video" muted playsinline autoplay disablepictureinpicture disableremoteplayback></video>
+    <canvas id="mirror-ink" aria-hidden="true"></canvas>
+  </div>
+  <aside class="hud" id="hud" data-t-label="aria.hud">
+    <span class="hud-from"><svg class="i s24 blue"><use href="#i-mirror"/></svg><span data-t="hud.from"></span></span>
+    <span class="hud-name" id="hud-name"></span>
+    <span class="chips"><span class="chip num" id="hud-res">–</span><span class="chip num" id="hud-fps">–</span><span class="chip ok" id="hud-health"><i></i><span id="hud-health-text"></span></span></span>
+  </aside>
+  <span class="float-pill hud-back" id="hud-back"><span class="disc40 dark"><svg class="i s20"><use href="#i-back"/></svg></span><span data-t="hud.back"></span></span>
+  <span class="float-pill paused-pill" id="mirror-paused"><span data-t="hud.paused"></span></span>
+  <button type="button" class="float-pill sound-pill focusable" id="mirror-sound" disabled><span class="disc40 dark"><svg class="i s20"><use href="#i-sound"/></svg></span><span data-t="hud.sound"></span></button>
+  <section class="protected" id="mirror-protected" aria-live="polite">
+    <span class="disc44 sand"><svg class="i s24"><use href="#i-block"/></svg></span>
+    <span><b data-t="protected.title"></b><small data-t="protected.body"></small></span>
+  </section>
+  <section class="cover" id="mirror-cover" aria-live="polite">
+    <main class="cover-main">
+      <span class="disc132"><svg class="i s60 blue thin"><use href="#i-cast"/></svg></span>
+      <h1 data-t="cover.title"></h1>
+      <p><svg class="i s26"><use href="#i-eyeoff"/></svg><span data-t="cover.body"></span></p>
+    </main>
+    <footer class="cover-foot">
+      <span class="cover-who"><b>Castly</b><span aria-hidden="true">·</span><span id="cover-name"></span></span>
+      <span class="cover-time"><span class="num" data-clock="time-short"></span><small data-clock="date-short"></small></span>
+    </footer>
   </section>
 </section>
 
@@ -5722,6 +5725,9 @@ function startCast(framework) {
   options.disableIdleTimeout = true;
   options.statusText = 'Castly';
   context.start(options);
+  // Again once CAF runs: on a Google TV (CrKey 1.56) it played into the page's first <video> despite the call above
+  // (receiver.html now puts this one first as well).
+  player.setMediaElement(document.getElementById('media-video'));
 
   let idleSince = Date.now();
   setInterval(() => {
