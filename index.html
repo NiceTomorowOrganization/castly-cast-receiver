@@ -5464,6 +5464,53 @@ function loadFromShow(cmd) {
 function isCastlyLoad(request) {
   return !!(request && request.customData && request.customData.castly === 1);
 }
+
+// Diagnostics: a Chromecast that is not registered in the Cast Developer Console has no remote debugging, so a sender
+// may ask on the namespace what the page's <video> and CAF are doing. `{type: "debug"}` is answered with a snapshot
+// and the recent events, and opens no link.
+function isDebugRequest(data) {
+  return !!(data && data.type === 'debug');
+}
+
+const READY_STATES = ['HAVE_NOTHING', 'HAVE_METADATA', 'HAVE_CURRENT_DATA', 'HAVE_FUTURE_DATA', 'HAVE_ENOUGH_DATA'];
+const NETWORK_STATES = ['EMPTY', 'IDLE', 'LOADING', 'NO_SOURCE'];
+const tenths = (seconds) => Math.round((Number(seconds) || 0) * 10) / 10;
+
+// What a media element is doing, in plain JSON.
+function mediaSnapshot(video) {
+  if (!video) return null;
+  const buffered = [];
+  const ranges = video.buffered;
+  for (let i = 0; ranges && i < ranges.length; i++) buffered.push([tenths(ranges.start(i)), tenths(ranges.end(i))]);
+  return {
+    src: String(video.currentSrc || video.src || ''),
+    readyState: READY_STATES[video.readyState] || video.readyState,
+    networkState: NETWORK_STATES[video.networkState] || video.networkState,
+    paused: !!video.paused,
+    muted: !!video.muted,
+    volume: video.volume,
+    currentTime: tenths(video.currentTime),
+    duration: isFinite(video.duration) ? tenths(video.duration) : null,
+    width: video.videoWidth || 0,
+    height: video.videoHeight || 0,
+    buffered: buffered,
+    error: video.error ? { code: video.error.code, message: String(video.error.message || '') } : null
+  };
+}
+
+// The last [size] lines, oldest first.
+function recentLog(size) {
+  const lines = [];
+  return {
+    add(line) {
+      lines.push(line);
+      if (lines.length > size) lines.splice(0, lines.length - size);
+    },
+    lines() {
+      return lines.slice();
+    }
+  };
+}
 // ---- targets/cast/main.js
 
 // I01, Castly's Custom Web Receiver for Chromecast, Google TV and TVs with Cast built in. The phone launches it with
@@ -5475,6 +5522,54 @@ function isCastlyLoad(request) {
 // With nothing to show and no phone connected, the receiver closes itself after this long, as Cast receivers do
 // (CAF's own idle timeout is off: it would close the receiver in the middle of mirroring, which is not CAF media).
 const IDLE_CLOSE_MS = 5 * 60000;
+
+// What a `{type: "debug"}` on the namespace is answered with (cast-media.js): page errors, console errors and warnings,
+// the media element's events and CAF's, from the moment the page loads.
+const diagnostics = recentLog(120);
+const diagnosticsStartedAt = Date.now();
+function noteDiagnostic(kind, detail) {
+  diagnostics.add({ ms: Date.now() - diagnosticsStartedAt, kind: kind, detail: String(detail === undefined ? '' : detail).slice(0, 400) });
+}
+window.addEventListener('error', (event) => noteDiagnostic('page.error', (event.message || '') + ' @ ' + (event.filename || '') + ':' + (event.lineno || '')));
+window.addEventListener('unhandledrejection', (event) => {
+  const reason = event.reason;
+  noteDiagnostic('page.rejection', reason && reason.message ? reason.message : reason);
+});
+['error', 'warn'].forEach((level) => {
+  const original = console[level];
+  console[level] = function () {
+    noteDiagnostic('console.' + level, Array.prototype.map.call(arguments, (a) => (a && a.message) || String(a)).join(' '));
+    return original.apply(console, arguments);
+  };
+});
+
+function watchMediaElement(video) {
+  if (!video) return;
+  ['loadstart', 'loadedmetadata', 'loadeddata', 'canplay', 'playing', 'waiting', 'stalled', 'suspend', 'error', 'pause',
+    'play', 'emptied', 'abort', 'ended', 'volumechange', 'seeking', 'seeked'].forEach((type) => {
+    video.addEventListener(type, () => {
+      const s = mediaSnapshot(video);
+      noteDiagnostic('video.' + type, s.readyState + ' ' + s.networkState + ' t=' + s.currentTime + (s.paused ? ' paused' : '') +
+        (s.muted ? ' muted' : '') + (s.error ? ' error ' + s.error.code + ' ' + s.error.message : ''));
+    });
+  });
+}
+
+function watchPlayer(framework, player) {
+  if (!framework.events || typeof player.addEventListener !== 'function') return;
+  ['ERROR', 'BUFFERING', 'REQUEST_LOAD', 'PLAYER_LOADING', 'PLAYER_LOAD_COMPLETE', 'MEDIA_FINISHED'].forEach((name) => {
+    const type = framework.events.EventType[name];
+    if (!type) return;
+    player.addEventListener(type, (event) => {
+      const parts = [];
+      ['detailedErrorCode', 'reason', 'isBuffering', 'severity'].forEach((key) => {
+        if (event && event[key] !== undefined) parts.push(key + '=' + event[key]);
+      });
+      if (event && event.error) parts.push('error=' + (event.error.message || JSON.stringify(event.error)));
+      noteDiagnostic('caf.' + name, parts.join(' '));
+    });
+  });
+}
 
 function castStorage() {
   try {
@@ -5575,6 +5670,15 @@ function startCast(framework) {
     }
     if (!data || typeof data !== 'object') return;
     const id = event.senderId;
+    if (isDebugRequest(data)) {
+      let playerState = null;
+      try { playerState = player.getPlayerState(); } catch (error) { /* an older CAF */ }
+      context.sendCustomMessage(CASTLY_NAMESPACE, id, {
+        type: 'debug', version: RECEIVER_VERSION, userAgent: navigator.userAgent, playerState: playerState,
+        media: mediaSnapshot(document.getElementById('media-video')), log: diagnostics.lines()
+      });
+      return;
+    }
     // A new hello on a sender that already had a link (declined, busy, or the phone starting over) opens a new one.
     if (senders[id] && data.type === 'hello' && senders[id].state !== 'hello') forget(id);
     if (!senders[id]) {
@@ -5604,6 +5708,8 @@ function startCast(framework) {
     if (!stopping) app.stopExternal();
     return request;
   });
+  watchMediaElement(document.getElementById('media-video'));
+  watchPlayer(framework, player);
   player.setMediaElement(document.getElementById('media-video'));
 
   const options = new framework.CastReceiverOptions();
